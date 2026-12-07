@@ -1,7 +1,17 @@
+MR.BASSAM ALI ALNAHDI
+
 Bitcoin Core integration/staging tree
 =====================================
 
 https://bitcoincore.org
+
+Owner: MR.BASSAM ALI ALNAHDI (@bassamnsl88).
+Wallet keys, seeds and descriptors are kept locally only and are never committed
+or pushed; `WIF_KEYS.txt`, `HD_WALLET.txt`, `KEYS.txt`, `KEYBAL.txt`,
+`CANDIDATES.txt` and `BALANCES.txt` are ignored by git.
+A runnable curve tool lives at `src/secp256k1/run_secp256k1.py`
+(`python3 src/secp256k1/run_secp256k1.py`, 8/8 self-tests) and the ledger schema
+at `db/` (`python3 db/make_db.py --check`).
 
 For an immediately usable, binary version of the Bitcoin Core software, see
 https://bitcoincore.org/en/download/.

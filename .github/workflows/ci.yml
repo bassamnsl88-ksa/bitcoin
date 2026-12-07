@@ -7,15 +7,38 @@ on:
   # See: https://docs.github.com/en/actions/writing-workflows/choosing-when-your-workflow-runs/events-that-trigger-workflows#pull_request.
   pull_request:
   # See: https://docs.github.com/en/actions/writing-workflows/choosing-when-your-workflow-runs/events-that-trigger-workflows#push.
+  # Owner layer fix: on a fork a bare push spins up ~25 heavy runners for any
+  # text change. Limit push runs to paths that can actually break the build;
+  # everything else is covered by .github/workflows/owner-layer.yml.
   push:
     branches:
       - '**'
     tags-ignore:
       - '**'
+    paths:
+      - 'src/**'
+      - 'test/**'
+      - 'ci/**'
+      - 'cmake/**'
+      - 'depends/**'
+      - 'contrib/**'
+      - 'share/**'
+      - 'CMakeLists.txt'
+      - 'CMakePresets.json'
+      - 'vcpkg.json'
+      - '.github/workflows/ci.yml'
+      - '.github/actions/**'
+  # Manual re-run from the Actions tab.
+  workflow_dispatch:
 
 concurrency:
-  group: ${{ github.event_name != 'pull_request' && github.run_id || github.ref }}
+  # Owner layer: one run per branch on a fork, so a queue of stale runs cannot
+  # build up while free runners are scarce. Upstream keeps its per-run grouping.
+  group: ${{ case(github.repository != 'bitcoin/bitcoin', format('{0}-{1}', github.workflow, github.ref), github.event_name != 'pull_request' && github.run_id || github.ref) }}
   cancel-in-progress: true
+
+permissions:
+  contents: read
 
 env:
   CI_FAILFAST_TEST_LEAVE_DANGLING: 1  # GHA does not care about dangling processes and setting this variable avoids killing the CI script itself on error
@@ -29,7 +52,7 @@ defaults:
 jobs:
   test-each-commit:
     name: 'test ancestor commits'
-    runs-on: ${{ github.repository == 'bitcoin/bitcoin' && 'warp-ubuntu-2604-x64-8x' || 'ubuntu-26.04' }}
+    runs-on: ${{ github.repository == 'bitcoin/bitcoin' && 'warp-ubuntu-2604-x64-8x' || 'ubuntu-latest' }}
     env:
       TEST_RUNNER_PORT_MIN: "14000"  # Use a larger port range to avoid colliding with other CI services.
     if: github.event_name == 'pull_request' && github.event.pull_request.commits != 1
@@ -105,9 +128,9 @@ jobs:
 
   macos-native-arm64:
     name: ${{ matrix.job-name }}
-    # Use any image to support the xcode-select below, but hardcode version to avoid silent upgrades (and breaks).
-    # See: https://github.com/actions/runner-images#available-images.
-    runs-on: macos-15
+    # Owner layer: a fork seldom has the preview macOS image; macos-latest is
+    # always provisioned and still gives an arm64 runner.
+    runs-on: macos-latest
 
     # When a contributor maintains a fork of the repo, any pull request they make
     # to their own fork, or to the main repository, will trigger two CI runs:
@@ -147,8 +170,12 @@ jobs:
       - name: Clang version
         run: |
           # Use the minimum Xcode version denoted in doc/dependencies.md.
-          # See: https://developer.apple.com/documentation/xcode-release-notes/xcode-26_3-release-notes
-          sudo xcode-select --switch /Applications/Xcode_26.3.app
+          # Owner layer: the upstream Xcode_26.3 image may not exist on a fork's
+          # runner, so only switch when the path is really there; otherwise the
+          # image default is used.
+          if [ -d /Applications/Xcode_26.3.app ]; then
+            sudo xcode-select --switch /Applications/Xcode_26.3.app
+          fi
           clang --version
 
       - name: Install Homebrew packages
@@ -193,7 +220,9 @@ jobs:
 
   windows-native-dll:
     name: ${{ matrix.job-name }}
-    runs-on: windows-2025-vs2026
+    # Owner layer: windows-2025-vs2026 is an upstream-preview image; use the
+    # generally available one so fork runs are not stuck in 'queued'.
+    runs-on: windows-latest
 
     if: ${{ vars.SKIP_BRANCH_PUSH != 'true' || github.event_name == 'pull_request' }}
 
@@ -291,7 +320,8 @@ jobs:
     # Record frozen commit, so that the native tests on cross-builds can run on
     # the exact same commit id of the build.
     name: '[meta] record frozen commit'
-    runs-on: ubuntu-slim
+    # Owner layer: ubuntu-slim is an upstream-only image; forks use ubuntu-latest.
+    runs-on: ${{ github.repository == 'bitcoin/bitcoin' && 'ubuntu-slim' || 'ubuntu-latest' }}
     outputs:
       commit: ${{ steps.record-commit.outputs.commit }}
     steps:
